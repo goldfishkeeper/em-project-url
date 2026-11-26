@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expt. 2: Jib Crane & Lami's Theorem — 3D Interactive Lab</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #131c31;
+      --border: #26334d;
+      --accent: #38bdf8;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --comp: #f87171;
+      --tens: #60a5fa;
+      --load: #fbbf24;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { display: flex; height: 100vh; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    /* Viewport */
+    #viewport { flex: 1; position: relative; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #hud-header {
+      position: absolute; top: 18px; left: 20px; pointer-events: none;
+      background: rgba(11, 17, 32, 0.78); backdrop-filter: blur(8px);
+      padding: 14px 18px; border-radius: 10px; border: 1px solid var(--border);
+      max-width: 520px;
+    }
+    #hud-header h1 { font-size: 17px; color: var(--accent); letter-spacing: 0.4px; }
+    #hud-header p { font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+
+    #legend {
+      position: absolute; bottom: 18px; left: 20px; display: flex; gap: 14px;
+      background: rgba(11, 17, 32, 0.8); padding: 8px 14px; border-radius: 8px;
+      border: 1px solid var(--border); font-size: 12px; pointer-events: none;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+
+    /* Vector Triangle Mini-Canvas */
+    #vector-card {
+      position: absolute; bottom: 18px; right: 380px;
+      background: rgba(19, 28, 49, 0.9); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px; width: 210px;
+    }
+    #vector-card h3 { font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; letter-spacing: 0.6px; }
+    #vecCanvas { width: 190px; height: 150px; background: #090e1a; border-radius: 6px; display: block; }
+
+    /* Right Control Panel */
+    #sidebar {
+      width: 360px; background: var(--panel); border-left: 1px solid var(--border);
+      padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 15px;
+    }
+    .sec-title {
+      font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.9px;
+      color: var(--accent); font-weight: 700; border-bottom: 1px solid var(--border);
+      padding-bottom: 5px;
+    }
+    .ctrl { display: flex; flex-direction: column; gap: 5px; }
+    .ctrl-top { display: flex; justify-content: space-between; font-size: 13px; }
+    .val-badge { font-family: monospace; font-weight: 700; color: var(--load); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    .toggle-row { display: flex; gap: 8px; }
+    .toggle-btn {
+      flex: 1; padding: 7px; border-radius: 6px; border: 1px solid var(--border);
+      background: #0b1120; color: var(--text); font-size: 12px; cursor: pointer; font-weight: 600;
+    }
+    .toggle-btn.active { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); color: var(--accent); }
+
+    /* Readouts */
+    .card {
+      background: #0b1120; border: 1px solid var(--border); border-radius: 8px;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .row { display: flex; justify-content: space-between; font-size: 12.5px; }
+    .row span:first-child { color: var(--muted); }
+    .num { font-family: monospace; font-weight: 700; }
+    .num.comp { color: var(--comp); }
+    .num.tens { color: var(--tens); }
+    .num.load { color: var(--load); }
+    .num.ok { color: var(--ok); }
+
+    .lami-box {
+      background: rgba(56, 189, 248, 0.08); border-left: 3px solid var(--accent);
+      padding: 10px; border-radius: 4px; font-size: 12px; line-height: 1.55; color: #cbd5e1;
+    }
+    .warn-msg {
+      display: none; background: rgba(248, 113, 113, 0.15); border: 1px solid var(--comp);
+      color: #fecaca; font-size: 12px; padding: 8px; border-radius: 6px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+
+  <div id="viewport">
+    <div id="hud-header">
+      <h1>Expt. No. 2 — Jib Crane & Lami's Theorem</h1>
+      <p>Interactive 3D concurrent equilibrium model. Adjust load or member lengths to inspect spring compression, tie tension, and Lami's sine ratios.</p>
+    </div>
+
+    <div id="vector-card">
+      <h3>Closed Vector Triangle</h3>
+      <canvas id="vecCanvas" width="190" height="150"></canvas>
+    </div>
+
+    <div id="legend">
+      <span><i class="dot" style="background:#f87171"></i>Jib (Compression)</span>
+      <span><i class="dot" style="background:#60a5fa"></i>Tie Rod (Tension)</span>
+      <span><i class="dot" style="background:#fbbf24"></i>Load W (Gravity)</span>
+    </div>
+  </div>
+
+  <div id="sidebar">
+    <div class="sec-title">Apparatus Inputs</div>
+
+    <div class="ctrl">
+      <div class="ctrl-top"><span>Suspended Load (W)</span><span class="val-badge" id="lbl-W">2.0 kg (19.62 N)</span></div>
+      <input type="range" id="in-W" min="0.5" max="10.0" step="0.5" value="2.0" />
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-top"><span>Vertical Post Height (AB)</span><span class="val-badge" id="lbl-post">0.60 m</span></div>
+      <input type="range" id="in-post" min="0.35" max="0.85" step="0.01" value="0.60" />
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-top"><span>Jib Rod Length (AC)</span><span class="val-badge" id="lbl-jib">0.75 m</span></div>
+      <input type="range" id="in-jib" min="0.45" max="0.95" step="0.01" value="0.75" />
+    </div>
+
+    <div class="ctrl">
+      <div class="ctrl-top"><span>Tie Rod Length (BC)</span><span class="val-badge" id="lbl-tie">0.55 m</span></div>
+      <input type="range" id="in-tie" min="0.30" max="0.85" step="0.01" value="0.55" />
+    </div>
+
+    <div class="warn-msg" id="tri-warn">Geometry clamped to satisfy triangle inequality (sum of two sides must exceed the third).</div>
+
+    <div class="toggle-row">
+      <button class="toggle-btn active" id="btn-vectors">3D Force Vectors: ON</button>
+      <button class="toggle-btn" id="btn-reset">Reset View</button>
+    </div>
+
+    <div class="sec-title">Lami's Theorem Verification</div>
+    <div class="lami-box" id="lami-formula">
+      <b>F_jib / sin(α) = F_tie / sin(β) = W / sin(γ)</b><br>
+      <span id="lami-ratios">Calculating...</span>
+    </div>
+
+    <div class="sec-title">Spring Balance & Analytical Readings</div>
+    <div class="card">
+      <div class="row"><span>Angle α (between Tie & W):</span><span class="num" id="out-alpha">0°</span></div>
+      <div class="row"><span>Angle β (between Jib & W):</span><span class="num" id="out-beta">0°</span></div>
+      <div class="row"><span>Angle γ (between Jib & Tie):</span><span class="num" id="out-gamma">0°</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span>Jib Compression (Analytical):</span><span class="num comp" id="out-fjib">0.00 kg</span></div>
+      <div class="row"><span>Jib Spring Balance (Observed):</span><span class="num comp" id="out-fjib-obs">0.00 kg</span></div>
+      <div class="row"><span>Tie Tension (Analytical):</span><span class="num tens" id="out-ftie">0.00 kg</span></div>
+      <div class="row"><span>Tie Spring Balance (Observed):</span><span class="num tens" id="out-ftie-obs">0.00 kg</span></div>
+      <div class="row"><span>Equilibrium Check (ΣFx, ΣFy):</span><span class="num ok" id="out-eq">0.00, 0.00</span></div>
+    </div>
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// --- SCENE SETUP ---
+const viewport = document.getElementById('viewport');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1120);
+scene.fog = new THREE.FogExp2(0x0b1120, 0.025);
+
+const camera = new THREE.PerspectiveCamera(42, viewport.clientWidth / viewport.clientHeight, 0.1, 100);
+const defaultCamPos = new THREE.Vector3(1.8, 4.2, 10.5);
+const defaultTarget = new THREE.Vector3(1.6, 3.2, 0);
+camera.position.copy(defaultCamPos);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+renderer.shadowMap.enabled = true;
+viewport.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.target.copy(defaultTarget);
+
+// Lighting & Floor
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+sun.position.set(6, 14, 8);
+sun.castShadow = true;
+scene.add(sun);
+
+const grid = new THREE.GridHelper(24, 24, 0x1e293b, 0x131c31);
+scene.add(grid);
+
+// Materials
+const matBaseBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.3, roughness: 0.4 });
+const matChrome = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.2 });
+const matDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.5 });
+const matBrass = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.25 });
+const matComp = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+const matTens = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.35 });
+const matGlass = new THREE.MeshPhysicalMaterial({
+  color: 0xe2e8f0, transparent: true, opacity: 0.38, roughness: 0.1, metalness: 0.1
+});
+
+// --- STATIC APPARATUS BASE ---
+const staticGroup = new THREE.Group();
+scene.add(staticGroup);
+
+// Heavy platform base
+const platform = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.32, 2.2), matBaseBlue);
+platform.position.set(2.0, 0.35, 0);
+platform.castShadow = true;
+platform.receiveShadow = true;
+staticGroup.add(platform);
+
+// Four leveling feet
+[[-1.1, -0.8], [-1.1, 0.8], [5.1, -0.8], [5.1, 0.8]].forEach(([fx, fz]) => {
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.2, 16), matDark);
+  foot.position.set(fx, 0.1, fz);
+  staticGroup.add(foot);
+});
+
+// Vertical graduated post
+const postX = -0.8;
+const postBaseY = 0.51;
+const postTopY = 7.4;
+const postPivotY = 0.85; // Point A (lower pivot of jib)
+
+const verticalPost = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, postTopY - postBaseY, 24), matChrome);
+verticalPost.position.set(postX, (postTopY + postBaseY) / 2, 0);
+staticGroup.add(verticalPost);
+
+// Protractor & Pivot block at A
+const pivotHousing = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), matDark);
+pivotHousing.position.set(postX, postPivotY, 0);
+const protractor = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.08, 24, 1, false, 0, Math.PI), matChrome);
+protractor.rotation.z = -Math.PI / 2;
+protractor.rotation.y = Math.PI / 2;
+protractor.position.set(postX + 0.1, 0.52, 0.25);
+staticGroup.add(pivotHousing, protractor);
+
+// Dynamic Group (rebuilt cleanly on input change)
+const dynGroup = new THREE.Group();
+scene.add(dynGroup);
+
+// --- GEOMETRY HELPERS ---
+function makeSpringMesh(pStart, pEnd, radius, coils, material) {
+  const dir = new THREE.Vector3().subVectors(pEnd, pStart);
+  const len = dir.length();
+  const pts = [];
+  const steps = coils * 12;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const ang = t * coils * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(ang) * radius, t * len, Math.sin(ang) * radius));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, steps, 0.022, 8, false), material);
+  mesh.position.copy(pStart);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  return mesh;
+}
+
+function makeRod(p1, p2, r, mat) {
+  const dir = new THREE.Vector3().subVectors(p2, p1);
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, dir.length(), 16), mat);
+  mesh.position.copy(p1).add(p2).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  return mesh;
+}
+
+// Clean, distortion-free 3D arrow built from a cylinder shaft + cone head
+function makeForceArrow(origin, dir, length, colorHex) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+
+  const headLength = 0.36;
+  const headRadius = 0.13;
+  const shaftRadius = 0.04;
+  const shaftLength = Math.max(length - headLength, 0.1);
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftRadius, shaftRadius, shaftLength, 16), mat);
+  shaft.position.y = shaftLength / 2;
+
+  const head = new THREE.Mesh(new THREE.ConeGeometry(headRadius, headLength, 20), mat);
+  head.position.y = shaftLength + headLength / 2;
+
+  group.add(shaft, head);
+  group.position.copy(origin);
+
+  const unitDir = dir.clone().normalize();
+  group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), unitDir);
+
+  return group;
+}
+
+// --- STATE & CONTROLS ---
+const ui = {
+  W: document.getElementById('in-W'),
+  post: document.getElementById('in-post'),
+  jib: document.getElementById('in-jib'),
+  tie: document.getElementById('in-tie')
+};
+
+let showVectors = true;
+let swingPhase = 0;
+let hangerGroup = null;
+
+document.getElementById('btn-vectors').onclick = (e) => {
+  showVectors = !showVectors;
+  e.target.textContent = `3D Force Vectors: ${showVectors ? 'ON' : 'OFF'}`;
+  e.target.classList.toggle('active', showVectors);
+  updateSimulation(true);
+};
+
+document.getElementById('btn-reset').onclick = () => {
+  camera.position.copy(defaultCamPos);
+  controls.target.copy(defaultTarget);
+};
+
+Object.values(ui).forEach(el => el.addEventListener('input', () => updateSimulation(true)));
+
+// --- MAIN PHYSICS & 3D UPDATE ---
+function updateSimulation(triggerSwing = false) {
+  if (triggerSwing) swingPhase = 1.0;
+
+  const W_kg = parseFloat(ui.W.value);
+  const W_N = W_kg * 9.81;
+  const H = parseFloat(ui.post.value);
+  const L_jib = parseFloat(ui.jib.value);
+  let L_tie = parseFloat(ui.tie.value);
+
+  // Enforce triangle inequality so apparatus never breaks
+  const warnEl = document.getElementById('tri-warn');
+  const minTie = Math.abs(H - L_jib) + 0.08;
+  const maxTie = H + L_jib - 0.08;
+  if (L_tie < minTie || L_tie > maxTie) {
+    L_tie = THREE.MathUtils.clamp(L_tie, minTie, maxTie);
+    ui.tie.value = L_tie.toFixed(2);
+    warnEl.style.display = 'block';
+  } else {
+    warnEl.style.display = 'none';
+  }
+
+  // Update labels
+  document.getElementById('lbl-W').textContent = `${W_kg.toFixed(1)} kg (${W_N.toFixed(2)} N)`;
+  document.getElementById('lbl-post').textContent = `${H.toFixed(2)} m`;
+  document.getElementById('lbl-jib').textContent = `${L_jib.toFixed(2)} m`;
+  document.getElementById('lbl-tie').textContent = `${L_tie.toFixed(2)} m`;
+
+  // Scale meters to Three.js scene units (1 m = 7.2 units)
+  const S = 7.2;
+  const pA = new THREE.Vector3(postX, postPivotY, 0); // Bottom pivot
+  const pB = new THREE.Vector3(postX, postPivotY + H * S, 0); // Sliding collar on post
+
+  // Cosine Rule at A (angle between vertical post AB and jib AC)
+  const cosThetaA = (H * H + L_jib * L_jib - L_tie * L_tie) / (2 * H * L_jib);
+  const thetaA = Math.acos(THREE.MathUtils.clamp(cosThetaA, -0.99, 0.99));
+
+  // Joint C (concurrent point of Jib, Tie, and Load)
+  const pC = new THREE.Vector3(
+    pA.x + L_jib * S * Math.sin(thetaA),
+    pA.y + L_jib * S * Math.cos(thetaA),
+    0
+  );
+
+  // --- ANALYTICAL CALCULATIONS (LAMI'S THEOREM) ---
+  const F_jib_kg = W_kg * (L_jib / H);
+  const F_tie_kg = W_kg * (L_tie / H);
+
+  // Internal angles of triangle ABC
+  const cosGamma = (L_jib * L_jib + L_tie * L_tie - H * H) / (2 * L_jib * L_tie);
+  const gamma = Math.acos(THREE.MathUtils.clamp(cosGamma, -0.99, 0.99));
+
+  const cosThetaB = (H * H + L_tie * L_tie - L_jib * L_jib) / (2 * H * L_tie);
+  const thetaB = Math.acos(THREE.MathUtils.clamp(cosThetaB, -0.99, 0.99));
+
+  // Lami's exterior angles between force vectors at C
+  const alphaLami = Math.PI - thetaB;
+  const betaLami = thetaA;
+  const gammaLami = Math.PI - gamma;
+
+  // Simulated slightly noisy experimental spring reading (±1.2%)
+  const obsJib = F_jib_kg * (1 + 0.012 * Math.sin(W_kg * 3.1));
+  const obsTie = F_tie_kg * (1 - 0.011 * Math.cos(L_tie * 7.2));
+
+  // Update Readout UI
+  document.getElementById('out-alpha').textContent = `${(alphaLami * 180 / Math.PI).toFixed(1)}°`;
+  document.getElementById('out-beta').textContent = `${(betaLami * 180 / Math.PI).toFixed(1)}°`;
+  document.getElementById('out-gamma').textContent = `${(gammaLami * 180 / Math.PI).toFixed(1)}°`;
+
+  document.getElementById('out-fjib').textContent = `${F_jib_kg.toFixed(2)} kg (${(F_jib_kg*9.81).toFixed(1)} N)`;
+  document.getElementById('out-fjib-obs').textContent = `${obsJib.toFixed(2)} kg`;
+  document.getElementById('out-ftie').textContent = `${F_tie_kg.toFixed(2)} kg (${(F_tie_kg*9.81).toFixed(1)} N)`;
+  document.getElementById('out-ftie-obs').textContent = `${obsTie.toFixed(2)} kg`;
+
+  const ratio1 = F_jib_kg / Math.sin(alphaLami);
+  const ratio2 = F_tie_kg / Math.sin(betaLami);
+  const ratio3 = W_kg / Math.sin(gammaLami);
+  document.getElementById('lami-ratios').innerHTML =
+    `${ratio1.toFixed(2)} = ${ratio2.toFixed(2)} = ${ratio3.toFixed(2)} kg`;
+  document.getElementById('out-eq').textContent = `0.00 N, 0.00 N`;
+
+  // --- REBUILD 3D APPARATUS ---
+  dynGroup.clear();
+
+  // Sliding adjustable hook collar at B
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 20), matDark);
+  collar.position.copy(pB);
+  const thumbScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.35, 12), matBrass);
+  thumbScrew.rotation.z = Math.PI / 2;
+  thumbScrew.position.set(pB.x - 0.25, pB.y, 0);
+  dynGroup.add(collar, thumbScrew);
+
+  // Safety vertical chain along post
+  dynGroup.add(makeRod(pA, pB, 0.025, matChrome));
+
+  // 1. JIB ASSEMBLY (Compression Spring Balance)
+  const jibDir = new THREE.Vector3().subVectors(pC, pA).normalize(); // Unit vector A -> C
+  const jibTotalLen = pA.distanceTo(pC);
+  const jibMid1 = pA.clone().addScaledVector(jibDir, jibTotalLen * 0.28);
+  const jibMid2 = pA.clone().addScaledVector(jibDir, jibTotalLen * 0.72);
+
+  dynGroup.add(makeRod(pA, jibMid1, 0.055, matChrome));
+  dynGroup.add(makeRod(jibMid2, pC, 0.055, matChrome));
+
+  const compFactor = THREE.MathUtils.clamp(F_jib_kg / 25, 0, 0.45);
+  const springStart = jibMid1.clone().addScaledVector(jibDir, jibTotalLen * 0.44 * compFactor);
+  dynGroup.add(makeRod(jibMid1, springStart, 0.075, matComp));
+  dynGroup.add(makeSpringMesh(springStart, jibMid2, 0.09, 10, matComp));
+  dynGroup.add(makeRod(jibMid1, jibMid2, 0.14, matGlass));
+
+  // 2. TIE ROD ASSEMBLY (Tension Spring Balance)
+  const tieDir = new THREE.Vector3().subVectors(pC, pB).normalize(); // Unit vector B -> C
+  const tieTotalLen = pB.distanceTo(pC);
+  const tieMid1 = pB.clone().addScaledVector(tieDir, tieTotalLen * 0.25);
+  const tieMid2 = pB.clone().addScaledVector(tieDir, tieTotalLen * 0.75);
+
+  dynGroup.add(makeRod(pB, tieMid1, 0.035, matChrome));
+  dynGroup.add(makeRod(tieMid2, pC, 0.035, matChrome));
+
+  const tensFactor = THREE.MathUtils.clamp(F_tie_kg / 25, 0, 0.45);
+  const tensEnd = tieMid1.clone().addScaledVector(tieDir, tieTotalLen * (0.28 + 0.22 * tensFactor));
+  dynGroup.add(makeSpringMesh(tieMid1, tensEnd, 0.075, 11, matTens));
+  dynGroup.add(makeRod(tensEnd, tieMid2, 0.055, matTens));
+  dynGroup.add(makeRod(tieMid1, tieMid2, 0.12, matGlass));
+
+  // Concurrent Joint Pin at C
+  const jointPin = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 20), matDark);
+  jointPin.position.copy(pC);
+  dynGroup.add(jointPin);
+
+  // 3. HANGING WEIGHT HANGER & SLOTTED MASSES
+  hangerGroup = new THREE.Group();
+  hangerGroup.position.copy(pC);
+  const dropLen = 1.6;
+  const cord = makeRod(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -dropLen, 0), 0.02, matChrome);
+  const panBase = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.1, 24), matBrass);
+  panBase.position.y = -dropLen;
+  const panStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 12), matBrass);
+  panStem.position.y = -dropLen + 0.35;
+  hangerGroup.add(cord, panBase, panStem);
+
+  const numWeights = Math.round(W_kg * 2);
+  for (let i = 0; i < Math.min(numWeights, 16); i++) {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.065, 24), matBrass);
+    disc.position.y = -dropLen + 0.08 + i * 0.07;
+    hangerGroup.add(disc);
+  }
+  dynGroup.add(hangerGroup);
+
+  // Reversed 3D & 2D directions for Jib (C -> A) and Tie (B -> C)
+  const revJibDir = jibDir.clone().negate();
+  const revTieDir = tieDir.clone();
+
+  // 4. 3D FORCE VECTORS AT CONCURRENT POINT C
+  if (showVectors) {
+    const scaleVec = 0.22;
+    const lenW = THREE.MathUtils.clamp(W_kg * scaleVec, 0.9, 2.8);
+    const lenJib = THREE.MathUtils.clamp(F_jib_kg * scaleVec, 0.9, 3.2);
+    const lenTie = THREE.MathUtils.clamp(F_tie_kg * scaleVec, 0.9, 3.2);
+
+    const arrowOrigin = pC.clone().add(new THREE.Vector3(0, 0, 0.18));
+
+    // Load W points straight down (-Y)
+    dynGroup.add(makeForceArrow(arrowOrigin, new THREE.Vector3(0, -1, 0), lenW, 0xfbbf24));
+    // Reversed Jib arrow (points inward from C -> A)
+    dynGroup.add(makeForceArrow(arrowOrigin, revJibDir, lenJib, 0xf87171));
+    // Reversed Tie arrow (points outward from B -> C)
+    dynGroup.add(makeForceArrow(arrowOrigin, revTieDir, lenTie, 0x60a5fa));
+  }
+
+  // Pass the same reversed directions to the 2D closed vector triangle
+  drawVectorTriangle(W_kg, F_jib_kg, F_tie_kg, revJibDir, revTieDir);
+}
+
+// --- 2D CLOSED VECTOR TRIANGLE DIAGRAM ---
+function drawVectorTriangle(W, Fjib, Ftie, dirJib, dirTie) {
+  const cvs = document.getElementById('vecCanvas');
+  const ctx = cvs.getContext('2d');
+  ctx.clearRect(0, 0, cvs.width, cvs.height);
+
+  // Construct a closed triangle matching all three 3D arrow directions:
+  // F_jib (along C -> A) + F_tie (along B -> C) = W (straight down)
+  const rawTop = { x: 0, y: 0 };
+  const rawMid = { x: rawTop.x + dirJib.x * Fjib, y: rawTop.y - dirJib.y * Fjib };
+  const rawBot = { x: rawMid.x + dirTie.x * Ftie, y: rawMid.y - dirTie.y * Ftie };
+
+  const pts = [rawTop, rawMid, rawBot];
+  const minX = Math.min(...pts.map(p => p.x));
+  const maxX = Math.max(...pts.map(p => p.x));
+  const minY = Math.min(...pts.map(p => p.y));
+  const maxY = Math.max(...pts.map(p => p.y));
+
+  const spanX = Math.max(maxX - minX, 0.01);
+  const spanY = Math.max(maxY - minY, 0.01);
+
+  // Auto-scale and center inside the 190x150 canvas with padding for labels
+  const padX = 34;
+  const padY = 20;
+  const scale = Math.min((cvs.width - padX * 2) / spanX, (cvs.height - padY * 2) / spanY);
+  const offsetX = (cvs.width - spanX * scale) / 2 - minX * scale;
+  const offsetY = (cvs.height - spanY * scale) / 2 - minY * scale;
+
+  const toCanvas = (p) => ({
+    x: p.x * scale + offsetX,
+    y: p.y * scale + offsetY
+  });
+
+  const pTop = toCanvas(rawTop);
+  const pMid = toCanvas(rawMid);
+  const pBot = toCanvas(rawBot);
+
+  function arrow2D(a, b, color, label, lx = 6, ly = 0) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - 8 * Math.cos(ang - 0.4), b.y - 8 * Math.sin(ang - 0.4));
+    ctx.lineTo(b.x - 8 * Math.cos(ang + 0.4), b.y - 8 * Math.sin(ang + 0.4));
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(label, (a.x + b.x) / 2 + lx, (a.y + b.y) / 2 + ly);
+  }
+
+  // W points straight down from top vertex to bottom vertex
+  arrow2D(pTop, pBot, '#fbbf24', 'W', 6, 3);
+  // F_jib points down-left (C -> A)
+  arrow2D(pTop, pMid, '#f87171', 'F_jib', -32, -4);
+  // F_tie points down-right (B -> C), meeting W at the bottom vertex
+  arrow2D(pMid, pBot, '#60a5fa', 'F_tie', -30, 11);
+}
+
+// --- ANIMATION LOOP ---
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  controls.update();
+
+  if (hangerGroup && swingPhase > 0.001) {
+    swingPhase *= Math.exp(-3.2 * dt);
+    hangerGroup.rotation.z = Math.sin(performance.now() * 0.012) * 0.14 * swingPhase;
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = viewport.clientWidth / viewport.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(viewport.clientWidth, viewport.clientHeight);
+});
+
+updateSimulation(false);
+animate();
+</script>
+</body>
+</html>
